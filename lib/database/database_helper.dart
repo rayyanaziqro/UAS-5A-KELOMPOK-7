@@ -1,10 +1,15 @@
 import 'dart:convert';
+
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
+
 import '../models/user.dart';
 import '../models/court.dart';
 import '../models/booking.dart';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
@@ -24,13 +29,14 @@ class DatabaseHelper {
   }
 
   Future<Database> _initDB(String filePath) async {
+    if (kIsWeb) {
+      databaseFactory = databaseFactoryFfiWeb;
+      return await openDatabase(filePath, version: 1, onCreate: _createDB);
+    }
+
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, filePath);
-    return await openDatabase(
-      path,
-      version: 1,
-      onCreate: _createDB,
-    );
+    return await openDatabase(path, version: 1, onCreate: _createDB);
   }
 
   Future _createDB(Database db, int version) async {
@@ -189,14 +195,17 @@ class DatabaseHelper {
 
   Future<List<BookingModel>> getUserBookings(int userId) async {
     final db = await instance.database;
-    final res = await db.rawQuery('''
+    final res = await db.rawQuery(
+      '''
       SELECT b.*, c.name AS court_name, u.name AS user_name
       FROM bookings b
       JOIN courts c ON b.court_id = c.id
       JOIN users u ON b.user_id = u.id
       WHERE b.user_id = ?
       ORDER BY b.id DESC
-    ''', [userId]);
+    ''',
+      [userId],
+    );
     return res.map((e) => BookingModel.fromMap(e)).toList();
   }
 
