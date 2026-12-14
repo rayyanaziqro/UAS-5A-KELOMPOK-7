@@ -1,26 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../models/booking_history_model.dart';
+import '../models/court_catalog.dart';
 import 'booking_store.dart';
 
-class CourtPreviewItem {
-  final String name;
-  final String category;
-  final String priceLabel;
-  final String description;
-  final String imageAsset;
-
-  const CourtPreviewItem({
-    required this.name,
-    required this.category,
-    required this.priceLabel,
-    required this.description,
-    required this.imageAsset,
-  });
-}
+export '../models/court_catalog.dart' show CourtPreviewItem;
 
 class HomePage extends StatelessWidget {
   final VoidCallback? onGoToBooking;
+  final ValueChanged<CourtPreviewItem>? onSelectCourt;
   final VoidCallback? onGoToHistory;
   final VoidCallback? onOpenMenu;
   final ValueChanged<Set<String>>? onMarkNotificationsRead;
@@ -29,38 +17,19 @@ class HomePage extends StatelessWidget {
   const HomePage({
     super.key,
     this.onGoToBooking,
+    this.onSelectCourt,
     this.onGoToHistory,
     this.onOpenMenu,
     this.onMarkNotificationsRead,
     this.readNotificationIds = const {},
   });
 
-  final List<CourtPreviewItem> _courts = const [
-    CourtPreviewItem(
-      name: 'Court A',
-      category: 'Indoor - Premium',
-      priceLabel: 'Rp 150.000 / jam',
-      description: 'Lapangan indoor dengan kaca panoramic, cocok untuk latihan dan pertandingan. Kategori Indoor - Premium, harga Rp 150.000 per jam.',
-      imageAsset: 'asets/image/lapangana.jpg',
-    ),
-    CourtPreviewItem(
-      name: 'Court B',
-      category: 'Indoor - Premium',
-      priceLabel: 'Rp 150.000 / jam',
-      description: 'Lapangan indoor premium dengan pencahayaan merata dan area bermain nyaman. Kategori Indoor - Premium, harga Rp 150.000 per jam.',
-      imageAsset: 'asets/image/lapanganb.jpg',
-    ),
-    CourtPreviewItem(
-      name: 'Court C',
-      category: 'Outdoor - Standard',
-      priceLabel: 'Rp 100.000 / jam',
-      description: 'Lapangan outdoor dengan sirkulasi udara terbuka, pas untuk permainan santai. Kategori Outdoor - Standard, harga Rp 100.000 per jam.',
-      imageAsset: 'asets/image/lapanganc.jpg',
-    ),
-  ];
+  List<CourtPreviewItem> get _courts => kWopadelCourts;
 
-  void _triggerBooking(BuildContext context) {
-    if (onGoToBooking != null) {
+  void _triggerBooking(BuildContext context, {CourtPreviewItem? court}) {
+    if (court != null && onSelectCourt != null) {
+      onSelectCourt!(court);
+    } else if (onGoToBooking != null) {
       onGoToBooking!();
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -89,7 +58,7 @@ class HomePage extends StatelessWidget {
               SizedBox(height: 8),
               Text(
                 'Pusat booking lapangan padel. Operasional setiap hari, '
-                '07.00–22.00 WITA.',
+                '24 Jam (00.00–24.00 WITA).',
                 style: TextStyle(color: Colors.white70),
               ),
             ],
@@ -352,7 +321,7 @@ class HomePage extends StatelessWidget {
     );
 
     if (shouldBook == true && context.mounted) {
-      _triggerBooking(context);
+      _triggerBooking(context, court: court);
     }
   }
 

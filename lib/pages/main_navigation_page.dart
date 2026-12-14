@@ -20,6 +20,8 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
   final Set<String> _readNotificationIds = {};
 
   int _currentIndex = 0;
+  String? _selectedCourtName;
+  int _bookingSelectionVersion = 0;
   String _userName = 'Pemain';
   String _userEmail = '';
   bool _hasSession = false;
@@ -40,8 +42,14 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
     });
   }
 
-  void _openBookingTab() {
-    setState(() => _currentIndex = 1);
+  void _openBookingTab({CourtPreviewItem? court}) {
+    setState(() {
+      if (court != null) {
+        _selectedCourtName = court.name;
+        _bookingSelectionVersion++;
+      }
+      _currentIndex = 1;
+    });
   }
 
   void _openHistoryTab() {
@@ -174,7 +182,7 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
                     leading: Icon(Icons.schedule, color: Colors.white70),
                     title: Text('Jam operasional'),
                     subtitle: Text(
-                      'Setiap hari • 07.00–22.00 WITA',
+                      'Setiap hari • 24 Jam (00.00–24.00 WITA)',
                       style: TextStyle(color: Colors.white60),
                     ),
                   ),
@@ -227,13 +235,18 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
     final pages = <Widget>[
       widget.homeTab ??
           HomePage(
-            onGoToBooking: _openBookingTab,
+            onGoToBooking: () => _openBookingTab(),
+            onSelectCourt: (court) => _openBookingTab(court: court),
             onGoToHistory: _openHistoryTab,
             onOpenMenu: () => _scaffoldKey.currentState?.openDrawer(),
             onMarkNotificationsRead: _markNotificationsRead,
             readNotificationIds: Set<String>.unmodifiable(_readNotificationIds),
           ),
-      const BookingFormPage(),
+      BookingFormPage(
+        initialCourtName: _selectedCourtName,
+        selectionVersion: _bookingSelectionVersion,
+        onBookingSuccess: _openHistoryTab,
+      ),
       const BookingHistoryPage(),
       ProfilePage(
         onGoToBooking: _openBookingTab,
