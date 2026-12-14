@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+
 import 'booking_form_page.dart';
 import 'booking_history_page.dart';
+import 'home_page.dart';
 import 'profile_page.dart';
 
 class MainNavigationPage extends StatefulWidget {
@@ -15,26 +17,21 @@ class MainNavigationPage extends StatefulWidget {
 class _MainNavigationPageState extends State<MainNavigationPage> {
   int _currentIndex = 0;
 
+  void _openBookingTab() {
+    setState(() => _currentIndex = 1);
+  }
+
   @override
   Widget build(BuildContext context) {
     final pages = <Widget>[
-      widget.homeTab ??
-          const Center(
-            child: Text(
-              'Beranda WOPADEL',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-          ),
+      widget.homeTab ?? HomePage(onGoToBooking: _openBookingTab),
       const BookingFormPage(),
       const BookingHistoryPage(),
       const ProfilePage(),
     ];
 
     return Scaffold(
-      body: IndexedStack(
-        index: _currentIndex,
-        children: pages,
-      ),
+      body: IndexedStack(index: _currentIndex, children: pages),
       bottomNavigationBar: BottomNavigationBar(
         type: BottomNavigationBarType.fixed,
         currentIndex: _currentIndex,
@@ -50,10 +47,7 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
             activeIcon: Icon(Icons.add_box),
             label: 'Booking',
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.history),
-            label: 'Riwayat',
-          ),
+          BottomNavigationBarItem(icon: Icon(Icons.history), label: 'Riwayat'),
           BottomNavigationBarItem(
             icon: Icon(Icons.person_outline),
             activeIcon: Icon(Icons.person),
