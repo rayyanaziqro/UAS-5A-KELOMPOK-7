@@ -10,9 +10,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:wopadel/main.dart';
 
 void main() {
-  testWidgets('App shows the login screen', (WidgetTester tester) async {
-    await tester.pumpWidget(const MyApp());
-    expect(find.text('WOPADEL'), findsOneWidget);
-    expect(find.text('MASUK'), findsOneWidget);
+  testWidgets('App shows the home navigation', (WidgetTester tester) async {
+    await tester.pumpWidget(const WopadelApp());
+    expect(find.text('Beranda WOPADEL'), findsOneWidget);
+    expect(find.text('Booking'), findsOneWidget);
   });
 }
