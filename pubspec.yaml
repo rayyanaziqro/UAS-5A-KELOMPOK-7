@@ -30,3 +30,6 @@ flutter:
 
   assets:
     - asets/logo_wopadel.png
+    - asets/image/lapangana.jpg
+    - asets/image/lapanganb.jpg
+    - asets/image/lapanganc.jpg

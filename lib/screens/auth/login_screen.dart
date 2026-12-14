@@ -54,6 +54,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('userId', user.id!);
     await prefs.setString('userName', user.name);
+    await prefs.setString('userEmail', user.email);
     await prefs.setString('userRole', user.role);
 
     if (!mounted) return;
@@ -65,9 +66,7 @@ class _LoginScreenState extends State<LoginScreen> {
     } else {
       Navigator.pushReplacement(
         context,
-        MaterialPageRoute(
-          builder: (_) => const MainNavigationPage(),
-        ),
+        MaterialPageRoute(builder: (_) => const MainNavigationPage()),
       );
     }
   }
@@ -142,10 +141,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 const SizedBox(height: 4),
                 const Text(
                   'Login to continue',
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: AppTheme.textMuted,
-                  ),
+                  style: TextStyle(fontSize: 14, color: AppTheme.textMuted),
                 ),
                 const SizedBox(height: 24),
 
