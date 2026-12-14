@@ -3,8 +3,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../database/database_helper.dart';
 import '../../Utils/app_theme.dart';
+import '../../pages/main_navigation_page.dart';
 import '../admin/admin_dashboard_screen.dart';
-import '../user/user_home_screen.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -38,13 +38,13 @@ class _LoginScreenState extends State<LoginScreen> {
 
     setState(() => _isLoading = true);
     final user = await DatabaseHelper.instance.loginUser(
-      _emailController.text,
+      _emailController.text.trim(),
       _passwordController.text,
     );
+    if (!mounted) return;
     setState(() => _isLoading = false);
 
     if (user == null) {
-      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Email atau password salah!')),
       );
@@ -66,7 +66,7 @@ class _LoginScreenState extends State<LoginScreen> {
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(
-          builder: (_) => UserHomeScreen(userId: user.id!, userName: user.name),
+          builder: (_) => const MainNavigationPage(),
         ),
       );
     }
@@ -82,28 +82,74 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                // 1. LOGO WOPADEL (Sudah disesuaikan dengan folder asets/)
+                Center(
+                  child: Image.asset(
+                    'asets/logo_wopadel.png',
+                    height: 95,
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stackTrace) {
+                      return Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: AppTheme.primaryOrange.withValues(alpha: 0.15),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.sports_tennis,
+                          size: 56,
+                          color: AppTheme.primaryOrange,
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 14),
+
+                // 2. BRAND TITLE & TAGLINE
                 const Text(
                   'WOPADEL',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 32,
+                    fontSize: 30,
                     fontWeight: FontWeight.w900,
                     letterSpacing: 1.5,
                     color: AppTheme.primaryOrange,
                   ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 4),
                 const Text(
                   'BOOK. PLAY. REPEAT.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 11,
                     fontWeight: FontWeight.w600,
                     letterSpacing: 2,
                     color: AppTheme.textMuted,
                   ),
                 ),
-                const SizedBox(height: 32),
+                const SizedBox(height: 28),
+
+                // 3. WELCOME HEADER
+                const Text(
+                  'Welcome Back!',
+                  style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Login to continue',
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: AppTheme.textMuted,
+                  ),
+                ),
+                const SizedBox(height: 24),
+
+                // 4. FORM INPUT EMAIL & PASSWORD
                 TextField(
                   controller: _emailController,
                   keyboardType: TextInputType.emailAddress,
@@ -132,6 +178,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
                 const SizedBox(height: 24),
+
+                // 5. TOMBOL LOGIN
                 SizedBox(
                   height: 48,
                   child: ElevatedButton(
@@ -145,21 +193,43 @@ class _LoginScreenState extends State<LoginScreen> {
                               color: AppTheme.darkBg,
                             ),
                           )
-                        : const Text('MASUK'),
+                        : const Text(
+                            'Login',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
                   ),
                 ),
-                const SizedBox(height: 16),
-                TextButton(
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const RegisterScreen()),
-                    );
-                  },
-                  child: const Text(
-                    'Belum punya akun? Daftar di sini',
-                    style: TextStyle(color: AppTheme.primaryOrange),
-                  ),
+                const SizedBox(height: 20),
+
+                // 6. LINK KE REGISTER
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Text(
+                      "Don't have an account? ",
+                      style: TextStyle(color: AppTheme.textMuted),
+                    ),
+                    GestureDetector(
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const RegisterScreen(),
+                          ),
+                        );
+                      },
+                      child: const Text(
+                        'Register',
+                        style: TextStyle(
+                          color: AppTheme.primaryOrange,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
