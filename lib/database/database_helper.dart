@@ -31,12 +31,22 @@ class DatabaseHelper {
   Future<Database> _initDB(String filePath) async {
     if (kIsWeb) {
       databaseFactory = databaseFactoryFfiWeb;
-      return await openDatabase(filePath, version: 1, onCreate: _createDB);
+      return await openDatabase(
+        filePath,
+        version: 2,
+        onCreate: _createDB,
+        onUpgrade: _upgradeDB,
+      );
     }
 
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, filePath);
-    return await openDatabase(path, version: 1, onCreate: _createDB);
+    return await openDatabase(
+      path,
+      version: 2,
+      onCreate: _createDB,
+      onUpgrade: _upgradeDB,
+    );
   }
 
   Future _createDB(Database db, int version) async {
@@ -77,7 +87,6 @@ class DatabaseHelper {
       )
     ''');
 
-    // Seed akun admin awal
     await db.insert('users', {
       'name': 'Admin WOPADEL',
       'email': 'admin@wopadel.id',
@@ -85,15 +94,61 @@ class DatabaseHelper {
       'role': 'admin',
     });
 
-    // Seed data lapangan awal
-    await db.insert('courts', {
-      'name': 'Court A - Panoramic',
-      'description': 'Lapangan padel indoor kaca panoramic standar turnamen.',
-      'price': 150000,
-      'facilities': 'Lampu LED, Ruang Ganti, Air Mineral',
-      'image': '',
-      'status': 'Tersedia',
-    });
+    await _seedDefaultCourts(db);
+  }
+
+  Future<void> _upgradeDB(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await db.update(
+        'courts',
+        {'name': 'Court A', 'image': 'asets/image/lapangana.jpg'},
+        where: 'name = ?',
+        whereArgs: ['Court A - Panoramic'],
+      );
+      await _seedDefaultCourts(db);
+    }
+  }
+
+  Future<void> _seedDefaultCourts(DatabaseExecutor db) async {
+    final defaults = [
+      {
+        'name': 'Court A',
+        'description': 'Lapangan padel indoor kaca panoramic standar turnamen.',
+        'price': 150000,
+        'facilities': 'Indoor - Premium • Lampu LED, Ruang Ganti, Air Mineral',
+        'image': 'asets/image/lapangana.jpg',
+        'status': 'Tersedia',
+      },
+      {
+        'name': 'Court B',
+        'description':
+            'Lapangan padel indoor premium dengan pencahayaan merata.',
+        'price': 150000,
+        'facilities': 'Indoor - Premium • Lampu LED, Ruang Ganti',
+        'image': 'asets/image/lapanganb.jpg',
+        'status': 'Tersedia',
+      },
+      {
+        'name': 'Court C',
+        'description': 'Lapangan padel outdoor untuk permainan santai.',
+        'price': 100000,
+        'facilities': 'Outdoor - Standard • Area terbuka',
+        'image': 'asets/image/lapanganc.jpg',
+        'status': 'Tersedia',
+      },
+    ];
+
+    for (final court in defaults) {
+      final existing = await db.query(
+        'courts',
+        where: 'name = ?',
+        whereArgs: [court['name']],
+        limit: 1,
+      );
+      if (existing.isEmpty) {
+        await db.insert('courts', court);
+      }
+    }
   }
 
   Future<UserModel?> loginUser(String email, String password) async {
@@ -132,6 +187,17 @@ class DatabaseHelper {
     return res.map((e) => CourtModel.fromMap(e)).toList();
   }
 
+  Future<CourtModel?> getCourtById(int courtId) async {
+    final db = await instance.database;
+    final rows = await db.query(
+      'courts',
+      where: 'id = ?',
+      whereArgs: [courtId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : CourtModel.fromMap(rows.first);
+  }
+
   Future<int> insertCourt(CourtModel court) async {
     final db = await instance.database;
     return await db.insert('courts', court.toMap());
@@ -154,6 +220,11 @@ class DatabaseHelper {
 
   int _parseHour(String hhmm) => int.parse(hhmm.split(':').first);
 
+  int _parseEndHour(String hhmm, int startHour) {
+    final hour = _parseHour(hhmm);
+    return hour == 0 && startHour > 0 ? 24 : hour;
+  }
+
   Future<bool> hasScheduleConflict({
     required int courtId,
     required String bookingDate,
@@ -161,36 +232,63 @@ class DatabaseHelper {
     required String endTime,
   }) async {
     final db = await instance.database;
+    return _hasScheduleConflict(
+      db,
+      courtId: courtId,
+      bookingDate: bookingDate,
+      startTime: startTime,
+      endTime: endTime,
+    );
+  }
+
+  Future<bool> _hasScheduleConflict(
+    DatabaseExecutor db, {
+    required int courtId,
+    required String bookingDate,
+    required String startTime,
+    required String endTime,
+  }) async {
     final existing = await db.query(
       'bookings',
       where: "court_id = ? AND booking_date = ? AND status IN ('Pending', 'Confirmed')",
       whereArgs: [courtId, bookingDate],
     );
-
     final newStart = _parseHour(startTime);
-    final newEnd = _parseHour(endTime);
+    final newEnd = _parseEndHour(endTime, newStart);
 
     for (final row in existing) {
       final exStart = _parseHour(row['start_time'] as String);
-      final exEnd = _parseHour(row['end_time'] as String);
-      final overlap = (newStart < exEnd) && (newEnd > exStart);
-      if (overlap) return true;
+      final exEnd = _parseEndHour(row['end_time'] as String, exStart);
+      if (newStart < exEnd && newEnd > exStart) return true;
     }
     return false;
   }
 
   Future<int> createBooking(BookingModel booking) async {
+    final ids = await createBookings([booking]);
+    return ids.first;
+  }
+
+  Future<List<int>> createBookings(List<BookingModel> bookings) async {
+    if (bookings.isEmpty) return [];
     final db = await instance.database;
-    final conflict = await hasScheduleConflict(
-      courtId: booking.courtId,
-      bookingDate: booking.bookingDate,
-      startTime: booking.startTime,
-      endTime: booking.endTime,
-    );
-    if (conflict) {
-      throw Exception('Jadwal bentrok dengan pemesanan lain.');
-    }
-    return await db.insert('bookings', booking.toMap());
+    return db.transaction((transaction) async {
+      final ids = <int>[];
+      for (final booking in bookings) {
+        final conflict = await _hasScheduleConflict(
+          transaction,
+          courtId: booking.courtId,
+          bookingDate: booking.bookingDate,
+          startTime: booking.startTime,
+          endTime: booking.endTime,
+        );
+        if (conflict) {
+          throw Exception('Jadwal bentrok dengan pemesanan lain.');
+        }
+        ids.add(await transaction.insert('bookings', booking.toMap()));
+      }
+      return ids;
+    });
   }
 
   Future<List<BookingModel>> getUserBookings(int userId) async {
@@ -218,6 +316,25 @@ class DatabaseHelper {
       JOIN users u ON b.user_id = u.id
       ORDER BY b.id DESC
     ''');
+    return res.map((e) => BookingModel.fromMap(e)).toList();
+  }
+
+  Future<List<BookingModel>> getBookingsForCourtDate({
+    required int courtId,
+    required String bookingDate,
+  }) async {
+    final db = await instance.database;
+    final res = await db.rawQuery(
+      '''
+      SELECT b.*, c.name AS court_name, u.name AS user_name
+      FROM bookings b
+      JOIN courts c ON b.court_id = c.id
+      JOIN users u ON b.user_id = u.id
+      WHERE b.court_id = ? AND b.booking_date = ?
+      ORDER BY b.start_time ASC
+      ''',
+      [courtId, bookingDate],
+    );
     return res.map((e) => BookingModel.fromMap(e)).toList();
   }
 

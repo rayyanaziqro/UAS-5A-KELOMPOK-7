@@ -1,18 +1,22 @@
 class CourtPreviewItem {
+  final int? courtId;
   final String name;
   final String category;
   final int pricePerHour;
   final String priceLabel;
   final String description;
   final String imageAsset;
+  final bool isAvailable;
 
   const CourtPreviewItem({
+    this.courtId,
     required this.name,
     required this.category,
     required this.pricePerHour,
     required this.priceLabel,
     required this.description,
     required this.imageAsset,
+    this.isAvailable = true,
   });
 }
 
@@ -22,8 +26,7 @@ const List<CourtPreviewItem> kWopadelCourts = [
     category: 'Indoor - Premium',
     pricePerHour: 150000,
     priceLabel: 'Rp 150.000 / jam',
-    description:
-        'Lapangan indoor dengan kaca panoramic, cocok untuk latihan dan pertandingan. Kategori Indoor - Premium, harga Rp 150.000 per jam.',
+    description: 'Lapangan indoor dengan kaca panoramic, cocok untuk latihan dan pertandingan. Kategori Indoor - Premium, harga Rp 150.000 per jam.',
     imageAsset: 'asets/image/lapangana.jpg',
   ),
   CourtPreviewItem(
@@ -31,8 +34,7 @@ const List<CourtPreviewItem> kWopadelCourts = [
     category: 'Indoor - Premium',
     pricePerHour: 150000,
     priceLabel: 'Rp 150.000 / jam',
-    description:
-        'Lapangan indoor premium dengan pencahayaan merata dan area bermain nyaman. Kategori Indoor - Premium, harga Rp 150.000 per jam.',
+    description: 'Lapangan indoor premium dengan pencahayaan merata dan area bermain nyaman. Kategori Indoor - Premium, harga Rp 150.000 per jam.',
     imageAsset: 'asets/image/lapanganb.jpg',
   ),
   CourtPreviewItem(
@@ -40,8 +42,7 @@ const List<CourtPreviewItem> kWopadelCourts = [
     category: 'Outdoor - Standard',
     pricePerHour: 100000,
     priceLabel: 'Rp 100.000 / jam',
-    description:
-        'Lapangan outdoor dengan sirkulasi udara terbuka, pas untuk permainan santai. Kategori Outdoor - Standard, harga Rp 100.000 per jam.',
+    description: 'Lapangan outdoor dengan sirkulasi udara terbuka, pas untuk permainan santai. Kategori Outdoor - Standard, harga Rp 100.000 per jam.',
     imageAsset: 'asets/image/lapanganc.jpg',
   ),
 ];

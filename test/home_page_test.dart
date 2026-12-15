@@ -1,10 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wopadel/database/database_helper.dart';
+import 'package:wopadel/models/booking.dart';
 import 'package:wopadel/pages/home_page.dart';
 import 'package:wopadel/pages/main_navigation_page.dart';
 
+import 'test_database_support.dart';
+
 void main() {
+  late int userId;
+
+  setUpAll(initializeTestDatabaseFactory);
+  setUp(() async {
+    userId = await resetTestDatabaseAndCreateUser();
+  });
+
   testWidgets('court details open and Booking triggers the callback', (
     tester,
   ) async {
@@ -33,7 +44,7 @@ void main() {
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({
-      'userId': 7,
+      'userId': userId,
       'userName': 'Rina',
       'userEmail': 'rina@example.com',
     });
@@ -58,7 +69,19 @@ void main() {
   testWidgets('notifications show active bookings and can be marked read', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({'userId': 7});
+    final court = (await DatabaseHelper.instance.getAllCourts()).first;
+    final bookingId = await DatabaseHelper.instance.createBooking(
+      BookingModel(
+        userId: userId,
+        courtId: court.id!,
+        bookingDate: DateTime.now().toIso8601String().substring(0, 10),
+        startTime: '10:00',
+        endTime: '11:00',
+        totalPrice: court.price,
+        status: 'Pending',
+      ),
+    );
+    SharedPreferences.setMockInitialValues({'userId': userId});
 
     await tester.pumpWidget(const MaterialApp(home: MainNavigationPage()));
     await tester.pumpAndSettle();
@@ -69,8 +92,8 @@ void main() {
     );
     await tester.tap(find.byTooltip('Notifikasi'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('WPD-1024'), findsOneWidget);
-    expect(find.textContaining('Terkonfirmasi'), findsOneWidget);
+    expect(find.textContaining('Booking $bookingId'), findsOneWidget);
+    expect(find.textContaining('Menunggu Konfirmasi'), findsOneWidget);
 
     await tester.tap(find.text('Tandai sudah dibaca'));
     await tester.pumpAndSettle();

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../database/database_helper.dart';
+import '../models/booking.dart';
 import '../models/booking_history_model.dart';
 import '../models/court_catalog.dart';
 import 'booking_history_page.dart';
@@ -9,12 +11,18 @@ import 'booking_store.dart';
 
 class BookingFormPage extends StatefulWidget {
   final String? initialCourtName;
+  final int? initialCourtId;
+  final List<CourtPreviewItem>? courts;
+  final bool isLoadingCourts;
   final int selectionVersion;
   final VoidCallback? onBookingSuccess;
 
   const BookingFormPage({
     super.key,
     this.initialCourtName,
+    this.initialCourtId,
+    this.courts,
+    this.isLoadingCourts = false,
     this.selectionVersion = 0,
     this.onBookingSuccess,
   });
@@ -36,35 +44,78 @@ class _BookingFormPageState extends State<BookingFormPage> {
   final _formKey = GlobalKey<FormState>();
   final _playerNameController = TextEditingController();
   final Set<int> _selectedHours = <int>{};
+  List<BookingHistoryModel> _scheduleBookings = [];
+  bool _isLoadingSchedule = false;
+  bool _isSubmitting = false;
 
   late String _selectedCourtName;
+  int? _selectedCourtId;
   late DateTime _selectedDate;
   bool _showSlotError = false;
+  List<CourtPreviewItem> _courts = [];
 
   @override
   void initState() {
     super.initState();
     final now = DateTime.now();
     _selectedDate = DateTime(now.year, now.month, now.day);
-    _selectedCourtName = findWopadelCourt(widget.initialCourtName).name;
+    _courts = widget.courts ?? kWopadelCourts;
+    final initialCourt = _findInitialCourt(
+      widget.initialCourtId,
+      widget.initialCourtName,
+      _courts,
+    );
+    _selectedCourtName = initialCourt.name;
+    _selectedCourtId = initialCourt.courtId;
     _prefillPlayerName();
+    _loadScheduleBookings();
   }
 
   @override
   void didUpdateWidget(covariant BookingFormPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final versionChanged = widget.selectionVersion != oldWidget.selectionVersion;
+    final versionChanged =
+        widget.selectionVersion != oldWidget.selectionVersion;
     final courtChanged =
         widget.initialCourtName != oldWidget.initialCourtName &&
         widget.initialCourtName != null;
 
-    if (versionChanged || courtChanged) {
-      final nextCourt = findWopadelCourt(widget.initialCourtName).name;
+    final courtsChanged = widget.courts != oldWidget.courts;
+    if (courtsChanged) {
+      _courts = widget.courts ?? kWopadelCourts;
+    }
+
+    if (versionChanged || courtChanged || courtsChanged) {
+      final nextCourt = _findInitialCourt(
+        widget.initialCourtId,
+        widget.initialCourtName,
+        _courts,
+      );
       setState(() {
-        _selectedCourtName = nextCourt;
+        _selectedCourtName = nextCourt.name;
+        _selectedCourtId = nextCourt.courtId;
         _pruneBookedSelections();
       });
+      _loadScheduleBookings();
     }
+  }
+
+  CourtPreviewItem _findInitialCourt(
+    int? courtId,
+    String? courtName,
+    List<CourtPreviewItem> courts,
+  ) {
+    if (courtId != null) {
+      for (final court in courts) {
+        if (court.courtId == courtId) return court;
+      }
+    }
+    if (courtName != null) {
+      for (final court in courts) {
+        if (court.name == courtName) return court;
+      }
+    }
+    return courts.isEmpty ? kWopadelCourts.first : courts.first;
   }
 
   Future<void> _prefillPlayerName() async {
@@ -76,16 +127,52 @@ class _BookingFormPageState extends State<BookingFormPage> {
     }
   }
 
-  CourtPreviewItem get _selectedCourt => findWopadelCourt(_selectedCourtName);
+  CourtPreviewItem get _selectedCourt =>
+      _findInitialCourt(_selectedCourtId, _selectedCourtName, _courts);
 
   String get _dateLabel => BookingStore.formatDateIndo(_selectedDate);
 
   void _pruneBookedSelections() {
+    if (_selectedCourtId != null) {
+      final booked = BookingStore.bookedHoursFor(
+        courtName: _selectedCourtName,
+        dateLabel: _dateLabel,
+        source: _scheduleBookings,
+      );
+      _selectedHours.removeAll(booked);
+      return;
+    }
     final booked = BookingStore.bookedHoursFor(
       courtName: _selectedCourtName,
       dateLabel: _dateLabel,
     );
     _selectedHours.removeAll(booked);
+  }
+
+  Future<void> _loadScheduleBookings() async {
+    final courtId = _selectedCourtId;
+    if (courtId == null) return;
+    setState(() => _isLoadingSchedule = true);
+    try {
+      final bookings = await DatabaseHelper.instance.getBookingsForCourtDate(
+        courtId: courtId,
+        bookingDate: DateFormat('yyyy-MM-dd').format(_selectedDate),
+      );
+      if (!mounted) return;
+      setState(() {
+        _scheduleBookings = bookings
+            .map(BookingStore.fromDatabaseBooking)
+            .toList(growable: false);
+        _isLoadingSchedule = false;
+      });
+      _pruneBookedSelections();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _isLoadingSchedule = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal memuat slot booking: $error')),
+      );
+    }
   }
 
   Future<void> _pickDate() async {
@@ -102,6 +189,7 @@ class _BookingFormPageState extends State<BookingFormPage> {
         _selectedDate = DateTime(picked.year, picked.month, picked.day);
         _pruneBookedSelections();
       });
+      _loadScheduleBookings();
     }
   }
 
@@ -119,13 +207,15 @@ class _BookingFormPageState extends State<BookingFormPage> {
     });
   }
 
-  void _submitBooking() {
+  Future<void> _submitBooking() async {
     final formValid = _formKey.currentState!.validate();
     if (_selectedHours.isEmpty) {
       setState(() => _showSlotError = true);
       if (formValid) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Pilih minimal 1 jam main terlebih dahulu')),
+          const SnackBar(
+            content: Text('Pilih minimal 1 jam main terlebih dahulu'),
+          ),
         );
       }
       return;
@@ -134,9 +224,22 @@ class _BookingFormPageState extends State<BookingFormPage> {
 
     final court = _selectedCourt;
     final dateLabel = _dateLabel;
+    if (widget.courts != null && widget.courts!.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Belum ada data lapangan untuk dibooking.'),
+        ),
+      );
+      return;
+    }
+
+    final bookingsForDate = court.courtId == null
+        ? BookingStore.bookings.value
+        : _scheduleBookings;
     final bookedHours = BookingStore.bookedHoursFor(
       courtName: court.name,
       dateLabel: dateLabel,
+      source: bookingsForDate,
     );
 
     if (_selectedHours.any(bookedHours.contains)) {
@@ -145,7 +248,9 @@ class _BookingFormPageState extends State<BookingFormPage> {
       });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Sebagian jam sudah dibooking, silakan pilih jam tersedia.'),
+          content: Text(
+            'Sebagian jam sudah dibooking, silakan pilih jam tersedia.',
+          ),
         ),
       );
       return;
@@ -153,36 +258,105 @@ class _BookingFormPageState extends State<BookingFormPage> {
 
     final durationHours = _selectedHours.length;
     final totalPrice = court.pricePerHour * durationHours;
-    final formattedSlot = BookingStore.formatTimeSlots(_selectedHours);
-    final codeSuffix = (DateTime.now().millisecondsSinceEpoch % 9000) + 1000;
+    if (court.courtId == null && widget.courts == null) {
+      final codeSuffix = (DateTime.now().millisecondsSinceEpoch % 9000) + 1000;
+      BookingStore.addBooking(
+        BookingHistoryModel(
+          id: 'WPD-$codeSuffix',
+          courtName: court.name,
+          dateLabel: dateLabel,
+          timeSlot: BookingStore.formatTimeSlots(_selectedHours),
+          price: totalPrice,
+          status: 'Terkonfirmasi',
+        ),
+      );
+      _finishBooking(court.name, durationHours);
+      return;
+    }
 
-    final newItem = BookingHistoryModel(
-      id: 'WPD-$codeSuffix',
-      courtName: court.name,
-      dateLabel: dateLabel,
-      timeSlot: formattedSlot,
-      price: totalPrice,
-      status: 'Terkonfirmasi',
-    );
+    final preferences = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    final userId = preferences.getInt('userId');
+    if (userId == null || court.courtId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Sesi login atau data lapangan tidak tersedia.'),
+        ),
+      );
+      return;
+    }
 
-    BookingStore.addBooking(newItem);
+    setState(() => _isSubmitting = true);
+    try {
+      final sortedHours = _selectedHours.toList()..sort();
+      final segments = <(int, int)>[];
+      var start = sortedHours.first;
+      var end = start + 1;
+      for (final hour in sortedHours.skip(1)) {
+        if (hour == end) {
+          end++;
+        } else {
+          segments.add((start, end));
+          start = hour;
+          end = hour + 1;
+        }
+      }
+      segments.add((start, end));
 
-    setState(() {
-      _selectedHours.clear();
-      _showSlotError = false;
-    });
+      final date = DateFormat('yyyy-MM-dd').format(_selectedDate);
+      final bookings = segments
+          .map(
+            (segment) => BookingModel(
+              userId: userId,
+              courtId: court.courtId!,
+              bookingDate: date,
+              startTime: BookingStore.formatHour(segment.$1),
+              endTime: BookingStore.formatHour(segment.$2),
+              totalPrice: (segment.$2 - segment.$1) * court.pricePerHour,
+              status: 'Pending',
+            ),
+          )
+          .toList(growable: false);
+      await DatabaseHelper.instance.createBookings(bookings);
 
+      final userBookings = await DatabaseHelper.instance.getUserBookings(
+        userId,
+      );
+      BookingStore.replaceBookings(userBookings);
+      _scheduleBookings =
+          (await DatabaseHelper.instance.getBookingsForCourtDate(
+            courtId: court.courtId!,
+            bookingDate: date,
+          )).map(BookingStore.fromDatabaseBooking).toList(growable: false);
+      if (!mounted) return;
+      setState(() {
+        _selectedHours.clear();
+        _showSlotError = false;
+      });
+      _finishBooking(court.name, durationHours);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error.toString().replaceFirst('Exception: ', '')),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
+
+  void _finishBooking(String courtName, int durationHours) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'Booking ${court.name} ($durationHours jam) berhasil dibuat',
+          'Booking $courtName ($durationHours jam) berhasil dibuat dan menunggu konfirmasi admin.',
         ),
       ),
     );
-
     if (widget.onBookingSuccess != null) {
       widget.onBookingSuccess!();
-    } else {
+    } else if (widget.courts == null) {
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(builder: (_) => const BookingHistoryPage()),
@@ -370,6 +544,17 @@ class _BookingFormPageState extends State<BookingFormPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.courts != null && _courts.isEmpty) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Form Booking Lapangan')),
+        body: Center(
+          child: widget.isLoadingCourts
+              ? const CircularProgressIndicator()
+              : const Text('Belum ada data lapangan yang bisa dibooking.'),
+        ),
+      );
+    }
+
     final court = _selectedCourt;
 
     return Scaffold(
@@ -388,8 +573,9 @@ class _BookingFormPageState extends State<BookingFormPage> {
             const SizedBox(height: 8),
             TextFormField(
               controller: _playerNameController,
+              readOnly: widget.courts != null,
               decoration: const InputDecoration(
-                hintText: 'Contoh: Dian Safitri',
+                hintText: 'Nama sesuai akun',
                 border: OutlineInputBorder(),
               ),
               validator: (value) {
@@ -410,12 +596,13 @@ class _BookingFormPageState extends State<BookingFormPage> {
               initialValue: court.name,
               isExpanded: true,
               decoration: const InputDecoration(border: OutlineInputBorder()),
-              items: kWopadelCourts
+              items: _courts
                   .map(
                     (c) => DropdownMenuItem(
                       value: c.name,
                       child: Text(
-                        '${c.name} (${c.category}) • ${c.priceLabel}',
+                        '${c.name} (${c.category}) • ${c.priceLabel}'
+                        '${c.isAvailable ? '' : ' • Perawatan'}',
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -423,10 +610,14 @@ class _BookingFormPageState extends State<BookingFormPage> {
                   .toList(),
               onChanged: (val) {
                 if (val == null) return;
+                final selected = _courts.firstWhere((item) => item.name == val);
                 setState(() {
                   _selectedCourtName = val;
+                  _selectedCourtId = selected.courtId;
+                  _selectedHours.clear();
                   _pruneBookedSelections();
                 });
+                _loadScheduleBookings();
               },
             ),
             const SizedBox(height: 16),
@@ -447,12 +638,13 @@ class _BookingFormPageState extends State<BookingFormPage> {
                 final bookedHours = BookingStore.bookedHoursFor(
                   courtName: court.name,
                   dateLabel: _dateLabel,
-                  source: bookings,
+                  source: court.courtId == null ? bookings : _scheduleBookings,
                 );
-                final effectiveSelected = _selectedHours
-                    .where((h) => !bookedHours.contains(h))
-                    .toList()
-                  ..sort();
+                final effectiveSelected =
+                    _selectedHours
+                        .where((h) => !bookedHours.contains(h))
+                        .toList()
+                      ..sort();
                 final durationHours = effectiveSelected.length;
                 final totalPrice = court.pricePerHour * durationHours;
                 final selectedTimeLabel = durationHours == 0
@@ -481,6 +673,10 @@ class _BookingFormPageState extends State<BookingFormPage> {
                       'Pilih satu atau beberapa jam sesuai keinginan (misal 2 jam = biaya 2x lipat).',
                       style: TextStyle(color: Colors.white60, fontSize: 12),
                     ),
+                    if (_isLoadingSchedule) ...[
+                      const SizedBox(height: 8),
+                      const LinearProgressIndicator(),
+                    ],
                     const SizedBox(height: 10),
                     Wrap(
                       spacing: 14,
@@ -510,11 +706,11 @@ class _BookingFormPageState extends State<BookingFormPage> {
                       itemCount: 24,
                       gridDelegate:
                           const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 3,
-                        mainAxisSpacing: 8,
-                        crossAxisSpacing: 8,
-                        mainAxisExtent: 58,
-                      ),
+                            crossAxisCount: 3,
+                            mainAxisSpacing: 8,
+                            crossAxisSpacing: 8,
+                            mainAxisExtent: 58,
+                          ),
                       itemBuilder: (context, hour) {
                         final isBooked = bookedHours.contains(hour);
                         final isSelected =
@@ -626,10 +822,22 @@ class _BookingFormPageState extends State<BookingFormPage> {
             ),
             const SizedBox(height: 20),
             FilledButton(
-              onPressed: _submitBooking,
-              child: const Padding(
-                padding: EdgeInsets.symmetric(vertical: 14),
-                child: Text('Konfirmasi Booking'),
+              onPressed:
+                  _isSubmitting ||
+                      widget.isLoadingCourts ||
+                      _isLoadingSchedule ||
+                      !court.isAvailable
+                  ? null
+                  : _submitBooking,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                child: Text(
+                  _isSubmitting
+                      ? 'Menyimpan Booking...'
+                      : court.isAvailable
+                      ? 'Konfirmasi Booking'
+                      : 'Lapangan Sedang Perawatan',
+                ),
               ),
             ),
           ],

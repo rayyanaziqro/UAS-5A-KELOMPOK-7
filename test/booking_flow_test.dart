@@ -1,18 +1,27 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wopadel/database/database_helper.dart';
 import 'package:wopadel/models/booking_history_model.dart';
 import 'package:wopadel/pages/booking_form_page.dart';
 import 'package:wopadel/pages/booking_store.dart';
 import 'package:wopadel/pages/main_navigation_page.dart';
+import 'package:wopadel/screens/admin/admin_bookings_screen.dart';
+
+import 'test_database_support.dart';
 
 void main() {
   late List<BookingHistoryModel> initialBookings;
+  late int userId;
 
-  setUp(() {
-    initialBookings = List<BookingHistoryModel>.from(BookingStore.bookings.value);
+  setUpAll(initializeTestDatabaseFactory);
+  setUp(() async {
+    initialBookings = List<BookingHistoryModel>.from(
+      BookingStore.bookings.value,
+    );
+    userId = await resetTestDatabaseAndCreateUser();
     SharedPreferences.setMockInitialValues({
-      'userId': 7,
+      'userId': userId,
       'userName': 'Dian',
       'userEmail': 'dian@example.com',
       'userRole': 'user',
@@ -102,9 +111,7 @@ void main() {
       ];
 
       await tester.pumpWidget(
-        const MaterialApp(
-          home: BookingFormPage(initialCourtName: 'Court C'),
-        ),
+        const MaterialApp(home: BookingFormPage(initialCourtName: 'Court C')),
       );
       await tester.pumpAndSettle();
 
@@ -167,6 +174,61 @@ void main() {
       expect(find.text('Riwayat Booking'), findsOneWidget);
       expect(find.text('00:00 - 02:00 WITA'), findsOneWidget);
       expect(find.text('Rp 200.000'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'customer bookings appear in admin and admin status returns to customer history',
+    (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: MainNavigationPage()));
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(find.text('Court C'), 200);
+      await tester.tap(find.text('Court C').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Booking'));
+      await tester.pumpAndSettle();
+
+      final bookingScrollable = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(
+        find.text('10:00 - 11:00'),
+        200,
+        scrollable: bookingScrollable,
+      );
+      await tester.tap(find.text('10:00 - 11:00'));
+      await tester.tap(find.text('11:00 - 12:00'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.widgetWithText(FilledButton, 'Konfirmasi Booking'),
+        200,
+        scrollable: bookingScrollable,
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Konfirmasi Booking'));
+      await tester.pumpAndSettle();
+
+      var customerBookings = await DatabaseHelper.instance.getUserBookings(
+        userId,
+      );
+      expect(customerBookings, hasLength(1));
+      expect(customerBookings.single.status, 'Pending');
+      expect(customerBookings.single.totalPrice, 200000);
+
+      await tester.pumpWidget(const MaterialApp(home: AdminBookingsScreen()));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Test Customer'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Confirm'));
+      await tester.pumpAndSettle();
+
+      final adminBookings = await DatabaseHelper.instance.getAllBookings();
+      expect(adminBookings.single.status, 'Confirmed');
+
+      await tester.pumpWidget(const MaterialApp(home: MainNavigationPage()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Riwayat'));
+      await tester.pumpAndSettle();
+      customerBookings = await DatabaseHelper.instance.getUserBookings(userId);
+      expect(customerBookings.single.status, 'Confirmed');
+      expect(find.text('Terkonfirmasi'), findsOneWidget);
     },
   );
 }

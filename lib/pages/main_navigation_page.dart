@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../database/database_helper.dart';
+import '../models/booking.dart';
+import '../models/court.dart';
+import 'booking_store.dart';
 import 'booking_form_page.dart';
 import 'booking_history_page.dart';
 import 'home_page.dart';
@@ -21,10 +26,15 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
 
   int _currentIndex = 0;
   String? _selectedCourtName;
+  int? _selectedCourtId;
   int _bookingSelectionVersion = 0;
+  int? _userId;
   String _userName = 'Pemain';
   String _userEmail = '';
   bool _hasSession = false;
+  bool _isLoadingCourts = true;
+  String? _courtLoadError;
+  List<CourtPreviewItem> _courts = [];
 
   @override
   void initState() {
@@ -35,17 +45,83 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
   Future<void> _loadUserSession() async {
     final preferences = await SharedPreferences.getInstance();
     if (!mounted) return;
-    setState(() {
-      _hasSession = preferences.containsKey('userId');
-      _userName = preferences.getString('userName') ?? 'Pemain';
-      _userEmail = preferences.getString('userEmail') ?? '';
-    });
+    final userId = preferences.getInt('userId');
+    try {
+      final database = DatabaseHelper.instance;
+      final courts = await database.getAllCourts();
+      final bookings = userId == null
+          ? <BookingModel>[]
+          : await database.getUserBookings(userId);
+      if (!mounted) return;
+      BookingStore.replaceBookings(bookings);
+      setState(() {
+        _userId = userId;
+        _hasSession = userId != null;
+        _userName = preferences.getString('userName') ?? 'Pemain';
+        _userEmail = preferences.getString('userEmail') ?? '';
+        _courts = courts.map(_toCourtPreview).toList(growable: false);
+        _isLoadingCourts = false;
+        _courtLoadError = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _userId = userId;
+        _hasSession = userId != null;
+        _userName = preferences.getString('userName') ?? 'Pemain';
+        _userEmail = preferences.getString('userEmail') ?? '';
+        _isLoadingCourts = false;
+        _courtLoadError = error.toString();
+      });
+    }
+  }
+
+  CourtPreviewItem _toCourtPreview(CourtModel court) {
+    final category = court.facilities.split('•').first.trim();
+    final normalizedName = court.name.toLowerCase();
+    final defaultImage = normalizedName.contains('court b')
+        ? 'asets/image/lapanganb.jpg'
+        : normalizedName.contains('court c')
+        ? 'asets/image/lapanganc.jpg'
+        : 'asets/image/lapangana.jpg';
+    final formattedPrice = NumberFormat.currency(
+      locale: 'id_ID',
+      symbol: 'Rp ',
+      decimalDigits: 0,
+    ).format(court.price);
+
+    return CourtPreviewItem(
+      courtId: court.id,
+      name: court.name,
+      category: category.isEmpty ? 'Lapangan Padel' : category,
+      pricePerHour: court.price,
+      priceLabel: '$formattedPrice / jam',
+      description: court.description,
+      imageAsset: court.image.isEmpty ? defaultImage : court.image,
+      isAvailable: court.status == 'Tersedia',
+    );
+  }
+
+  Future<void> _refreshUserBookings() async {
+    final userId = _userId;
+    if (userId == null) return;
+    try {
+      final bookings = await DatabaseHelper.instance.getUserBookings(userId);
+      if (!mounted) return;
+      BookingStore.replaceBookings(bookings);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal memuat riwayat booking: $error')),
+      );
+    }
   }
 
   void _openBookingTab({CourtPreviewItem? court}) {
     setState(() {
       if (court != null) {
         _selectedCourtName = court.name;
+        _selectedCourtId = court.courtId;
         _bookingSelectionVersion++;
       }
       _currentIndex = 1;
@@ -54,6 +130,7 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
 
   void _openHistoryTab() {
     setState(() => _currentIndex = 2);
+    _refreshUserBookings();
   }
 
   Future<void> _logout() async {
@@ -240,10 +317,17 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
             onGoToHistory: _openHistoryTab,
             onOpenMenu: () => _scaffoldKey.currentState?.openDrawer(),
             onMarkNotificationsRead: _markNotificationsRead,
+            onRefreshBookings: _refreshUserBookings,
+            courts: _courts,
+            isLoadingCourts: _isLoadingCourts,
+            courtLoadError: _courtLoadError,
             readNotificationIds: Set<String>.unmodifiable(_readNotificationIds),
           ),
       BookingFormPage(
         initialCourtName: _selectedCourtName,
+        initialCourtId: _selectedCourtId,
+        courts: _courts,
+        isLoadingCourts: _isLoadingCourts,
         selectionVersion: _bookingSelectionVersion,
         onBookingSuccess: _openHistoryTab,
       ),
@@ -262,7 +346,12 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
       bottomNavigationBar: BottomNavigationBar(
         type: BottomNavigationBarType.fixed,
         currentIndex: _currentIndex,
-        onTap: (index) => setState(() => _currentIndex = index),
+        onTap: (index) {
+          setState(() => _currentIndex = index);
+          if (index == 2 || index == 3 || index == 0) {
+            _refreshUserBookings();
+          }
+        },
         items: const [
           BottomNavigationBarItem(
             icon: Icon(Icons.home_outlined),

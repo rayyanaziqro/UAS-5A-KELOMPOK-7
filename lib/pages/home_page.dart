@@ -12,6 +12,10 @@ class HomePage extends StatelessWidget {
   final VoidCallback? onGoToHistory;
   final VoidCallback? onOpenMenu;
   final ValueChanged<Set<String>>? onMarkNotificationsRead;
+  final Future<void> Function()? onRefreshBookings;
+  final List<CourtPreviewItem>? courts;
+  final bool isLoadingCourts;
+  final String? courtLoadError;
   final Set<String> readNotificationIds;
 
   const HomePage({
@@ -21,12 +25,22 @@ class HomePage extends StatelessWidget {
     this.onGoToHistory,
     this.onOpenMenu,
     this.onMarkNotificationsRead,
+    this.onRefreshBookings,
+    this.courts,
+    this.isLoadingCourts = false,
+    this.courtLoadError,
     this.readNotificationIds = const {},
   });
 
-  List<CourtPreviewItem> get _courts => kWopadelCourts;
+  List<CourtPreviewItem> get _courts => courts ?? kWopadelCourts;
 
   void _triggerBooking(BuildContext context, {CourtPreviewItem? court}) {
+    if (court != null && !court.isAvailable) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Lapangan sedang dalam perawatan.')),
+      );
+      return;
+    }
     if (court != null && onSelectCourt != null) {
       onSelectCourt!(court);
     } else if (onGoToBooking != null) {
@@ -68,9 +82,11 @@ class HomePage extends StatelessWidget {
     );
   }
 
-  Future<void> _showNotifications(BuildContext context) {
+  Future<void> _showNotifications(BuildContext context) async {
     const orange = Color(0xFFFF6B00);
-    return showModalBottomSheet<String>(
+    await onRefreshBookings?.call();
+    if (!context.mounted) return;
+    await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       backgroundColor: const Color(0xFF1E1E1E),
@@ -302,7 +318,9 @@ class HomePage extends StatelessWidget {
                 SizedBox(
                   height: 48,
                   child: ElevatedButton(
-                    onPressed: () => Navigator.of(sheetContext).pop(true),
+                    onPressed: court.isAvailable
+                        ? () => Navigator.of(sheetContext).pop(true)
+                        : null,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: orange,
                       foregroundColor: Colors.white,
@@ -452,7 +470,12 @@ class HomePage extends StatelessWidget {
                 ),
               ),
               TextButton.icon(
-                onPressed: () => _triggerBooking(context),
+                onPressed: _courts.every((court) => !court.isAvailable)
+                    ? null
+                    : () => _triggerBooking(
+                        context,
+                        court: _courts.firstWhere((court) => court.isAvailable),
+                      ),
                 icon: const Text(
                   'See All',
                   style: TextStyle(color: orange, fontWeight: FontWeight.w600),
@@ -463,65 +486,93 @@ class HomePage extends StatelessWidget {
           ),
           const SizedBox(height: 10),
 
-          ..._courts.map(
-            (court) => Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              decoration: BoxDecoration(
-                color: cardBg,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFF2E2E2E)),
+          if (isLoadingCourts)
+            const Padding(
+              padding: EdgeInsets.all(32),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (courtLoadError != null)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                'Gagal memuat lapangan: $courtLoadError',
+                style: const TextStyle(color: Colors.redAccent),
               ),
-              child: Material(
-                color: Colors.transparent,
-                borderRadius: BorderRadius.circular(14),
-                child: ListTile(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 8,
-                  ),
-                  leading: ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: SizedBox(
-                      width: 68,
-                      height: 68,
-                      child: Image.asset(
-                        court.imageAsset,
-                        fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) => Container(
-                          color: cardBg,
-                          alignment: Alignment.center,
-                          child: const Icon(
-                            Icons.broken_image_outlined,
-                            color: Colors.white54,
-                          ),
+            )
+          else if (_courts.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text(
+                'Belum ada lapangan yang tersedia.',
+                style: TextStyle(color: Colors.white70),
+              ),
+            )
+          else
+            ..._courts.map(
+              (court) => Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: BoxDecoration(
+                  color: cardBg,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0xFF2E2E2E)),
+                ),
+                child: Material(
+                  color: Colors.transparent,
+                  borderRadius: BorderRadius.circular(14),
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    leading: ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: SizedBox(
+                        width: 68,
+                        height: 68,
+                        child: Image.asset(
+                          court.imageAsset,
+                          fit: BoxFit.cover,
+                          errorBuilder: (context, error, stackTrace) =>
+                              Container(
+                                color: cardBg,
+                                alignment: Alignment.center,
+                                child: const Icon(
+                                  Icons.broken_image_outlined,
+                                  color: Colors.white54,
+                                ),
+                              ),
                         ),
                       ),
                     ),
-                  ),
-                  title: Text(
-                    court.name,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                      color: Colors.white,
-                    ),
-                  ),
-                  subtitle: Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      '${court.category} • ${court.priceLabel}',
+                    title: Text(
+                      court.name,
                       style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                        color: Colors.white,
                       ),
                     ),
+                    subtitle: Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        '${court.category} • ${court.priceLabel}',
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    trailing: Icon(
+                      court.isAvailable
+                          ? Icons.chevron_right
+                          : Icons.build_outlined,
+                      color: court.isAvailable ? orange : Colors.white54,
+                    ),
+                    onTap: () => _showCourtDetails(context, court),
                   ),
-                  trailing: const Icon(Icons.chevron_right, color: orange),
-                  onTap: () => _showCourtDetails(context, court),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );

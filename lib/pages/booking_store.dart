@@ -1,31 +1,43 @@
 import 'package:flutter/foundation.dart';
+
+import '../models/booking.dart';
 import '../models/booking_history_model.dart';
 
 class BookingStore {
   BookingStore._();
 
   static final ValueNotifier<List<BookingHistoryModel>> bookings =
-      ValueNotifier<List<BookingHistoryModel>>([
-    const BookingHistoryModel(
-      id: 'WPD-1024',
-      courtName: 'Court A - Indoor Padel',
-      dateLabel: '18 Des 2026',
-      timeSlot: '19:00 - 20:00 WITA',
-      price: 250000,
-      status: 'Terkonfirmasi',
-    ),
-    const BookingHistoryModel(
-      id: 'WPD-1019',
-      courtName: 'Court B - Outdoor Padel',
-      dateLabel: '10 Des 2026',
-      timeSlot: '08:00 - 09:00 WITA',
-      price: 200000,
-      status: 'Selesai',
-    ),
-  ]);
+      ValueNotifier<List<BookingHistoryModel>>([]);
 
   static void addBooking(BookingHistoryModel item) {
     bookings.value = [item, ...bookings.value];
+  }
+
+  static void replaceBookings(List<BookingModel> items) {
+    bookings.value = items.map(fromDatabaseBooking).toList(growable: false);
+  }
+
+  static BookingHistoryModel fromDatabaseBooking(BookingModel booking) {
+    final date = DateTime.tryParse(booking.bookingDate);
+    final startHour = int.parse(booking.startTime.split(':').first);
+    var endHour = int.parse(booking.endTime.split(':').first);
+    if (endHour == 0 && startHour > 0) endHour = 24;
+    final dateLabel = date == null ? booking.bookingDate : formatDateIndo(date);
+    final status = switch (booking.status) {
+      'Pending' => 'Menunggu Konfirmasi',
+      'Confirmed' => 'Terkonfirmasi',
+      'Cancelled' => 'Dibatalkan',
+      _ => booking.status,
+    };
+
+    return BookingHistoryModel(
+      id: booking.id?.toString() ?? '',
+      courtName: booking.courtName ?? 'Lapangan #${booking.courtId}',
+      dateLabel: dateLabel,
+      timeSlot: '${formatHour(startHour)} - ${formatHour(endHour)} WITA',
+      price: booking.totalPrice,
+      status: status,
+    );
   }
 
   static String formatDateIndo(DateTime date) {
@@ -56,7 +68,8 @@ class BookingStore {
   }
 
   static String formatTimeSlots(Iterable<int> hours) {
-    final sorted = hours.where((h) => h >= 0 && h < 24).toSet().toList()..sort();
+    final sorted = hours.where((h) => h >= 0 && h < 24).toSet().toList()
+      ..sort();
     if (sorted.isEmpty) return '';
 
     final segments = <String>[];
@@ -79,7 +92,10 @@ class BookingStore {
 
   static Set<int> parseBookedHours(String timeSlot) {
     final hours = <int>{};
-    final cleaned = timeSlot.replaceAll(RegExp(r'\bWITA\b', caseSensitive: false), '');
+    final cleaned = timeSlot.replaceAll(
+      RegExp(r'\bWITA\b', caseSensitive: false),
+      '',
+    );
     final segments = cleaned.split(',');
     final pattern = RegExp(r'(\d{1,2}):\d{2}\s*[-–]\s*(\d{1,2}):\d{2}');
 

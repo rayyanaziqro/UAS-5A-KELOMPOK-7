@@ -19,6 +19,8 @@ class BookingHistoryPage extends StatelessWidget {
         return const Color(0xFF4ADE80);
       case 'Selesai':
         return const Color(0xFF38BDF8);
+      case 'Dibatalkan':
+        return const Color(0xFFF87171);
       default:
         return const Color(0xFFFBBF24);
     }
